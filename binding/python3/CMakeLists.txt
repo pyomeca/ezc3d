@@ -135,10 +135,23 @@ if(APPLE)
     set_property(TARGET ${PYTHON_PROJECT_NAME} APPEND PROPERTY
         LINK_FLAGS "-flat_namespace -undefined suppress")
 endif()
+if(SKBUILD)
+    # In the wheel, the ezc3d library is installed next to the extension
+    # module, while CMAKE_INSTALL_PREFIX is only a temporary staging directory
+    if(APPLE)
+        set(EZC3D_PYTHON_INSTALL_RPATH "@loader_path")
+    else()
+        set(EZC3D_PYTHON_INSTALL_RPATH "$ORIGIN")
+    endif()
+    set(EZC3D_PYTHON_INSTALL_RPATH_USE_LINK_PATH FALSE)
+else()
+    set(EZC3D_PYTHON_INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}")
+    set(EZC3D_PYTHON_INSTALL_RPATH_USE_LINK_PATH TRUE)
+endif()
 set_target_properties(${PYTHON_PROJECT_NAME} PROPERTIES
     PREFIX ""
-    INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}"
-    INSTALL_RPATH_USE_LINK_PATH TRUE
+    INSTALL_RPATH "${EZC3D_PYTHON_INSTALL_RPATH}"
+    INSTALL_RPATH_USE_LINK_PATH ${EZC3D_PYTHON_INSTALL_RPATH_USE_LINK_PATH}
 )
 
 # Define the python install 
