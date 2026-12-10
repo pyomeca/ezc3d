@@ -41,6 +41,7 @@
 ///
 
 // Includes for standard library
+#include <fstream>
 #include <memory>
 
 #include "ezc3d/ezc3dConfig.h"
