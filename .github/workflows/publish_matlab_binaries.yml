@@ -50,7 +50,7 @@ jobs:
           
       - name: Install dependencies
         run: | 
-          conda install cmake git pkgconfig -cconda-forge
+          conda install "cmake>=3.15" git pkgconfig -cconda-forge
           conda list
           git submodule update --init --recursive
 
