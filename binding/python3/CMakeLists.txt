@@ -135,23 +135,8 @@ if(APPLE)
     set_property(TARGET ${PYTHON_PROJECT_NAME} APPEND PROPERTY
         LINK_FLAGS "-flat_namespace -undefined suppress")
 endif()
-if(SKBUILD)
-    # In the wheel, the ezc3d library is installed next to the extension
-    # module, while CMAKE_INSTALL_PREFIX is only a temporary staging directory
-    if(APPLE)
-        set(EZC3D_PYTHON_INSTALL_RPATH "@loader_path")
-    else()
-        set(EZC3D_PYTHON_INSTALL_RPATH "$ORIGIN")
-    endif()
-    set(EZC3D_PYTHON_INSTALL_RPATH_USE_LINK_PATH FALSE)
-else()
-    set(EZC3D_PYTHON_INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}")
-    set(EZC3D_PYTHON_INSTALL_RPATH_USE_LINK_PATH TRUE)
-endif()
 set_target_properties(${PYTHON_PROJECT_NAME} PROPERTIES
     PREFIX ""
-    INSTALL_RPATH "${EZC3D_PYTHON_INSTALL_RPATH}"
-    INSTALL_RPATH_USE_LINK_PATH ${EZC3D_PYTHON_INSTALL_RPATH_USE_LINK_PATH}
 )
 
 # Define the python install 
@@ -195,6 +180,37 @@ elseif(${SWIG_VERSION} MATCHES "^4(\.[0-9]*)*$")
 else()
     message( FATAL_ERROR "Swig must be version 3 or 4" )
 endif()
+# Set the RPATH of the extension so it can find the ezc3d library once installed
+if(SKBUILD)
+    # In a wheel, CMAKE_INSTALL_PREFIX is only a temporary staging directory, so
+    # the RPATH must be relative to the extension module. With the defaults of
+    # pyproject.toml (CMAKE_INSTALL_LIBDIR=ezc3d), the library sits next to it.
+    get_filename_component(EZC3D_PYTHON_MODULE_DIR "${PYTHON_PROJECT_INSTALL_DESTINATION}"
+        ABSOLUTE BASE_DIR "${CMAKE_INSTALL_PREFIX}")
+    get_filename_component(EZC3D_PYTHON_LIB_DIR "${CMAKE_INSTALL_LIBDIR}"
+        ABSOLUTE BASE_DIR "${CMAKE_INSTALL_PREFIX}")
+    file(RELATIVE_PATH EZC3D_PYTHON_LIB_RELATIVE_DIR
+        "${EZC3D_PYTHON_MODULE_DIR}" "${EZC3D_PYTHON_LIB_DIR}")
+    if(APPLE)
+        set(EZC3D_PYTHON_INSTALL_RPATH "@loader_path")
+    else()
+        set(EZC3D_PYTHON_INSTALL_RPATH "$ORIGIN")
+    endif()
+    if(EZC3D_PYTHON_LIB_RELATIVE_DIR)
+        string(APPEND EZC3D_PYTHON_INSTALL_RPATH "/${EZC3D_PYTHON_LIB_RELATIVE_DIR}")
+    endif()
+    # Do not leak build-machine paths into the wheel
+    set_target_properties(${PYTHON_PROJECT_NAME} PROPERTIES
+        INSTALL_RPATH "${EZC3D_PYTHON_INSTALL_RPATH}"
+        INSTALL_RPATH_USE_LINK_PATH FALSE
+    )
+else()
+    set_target_properties(${PYTHON_PROJECT_NAME} PROPERTIES
+        INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}"
+        INSTALL_RPATH_USE_LINK_PATH TRUE
+    )
+endif()
+
 # Install the library
 INSTALL(TARGETS ${PYTHON_PROJECT_NAME}
     DESTINATION "${PYTHON_PROJECT_INSTALL_DESTINATION}"
