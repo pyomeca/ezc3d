@@ -51,7 +51,7 @@ jobs:
           
       - name: Install extra common dependencies
         run: | 
-          conda install cmake git pkgconfig swig numpy pytest -cconda-forge
+          conda install "cmake>=3.15" git pkgconfig swig numpy pytest -cconda-forge
           conda list
           git submodule update --init --recursive
 

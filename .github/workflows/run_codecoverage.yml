@@ -38,7 +38,7 @@ jobs:
           
       - name: Install code coverage dependencies
         run: | 
-          conda install cmake git pkgconfig codecov lcov -cconda-forge
+          conda install "cmake>=3.15" git pkgconfig codecov lcov -cconda-forge
           conda list
           git submodule update --init --recursive
 
