@@ -64,6 +64,12 @@ public:
                        const ezc3d::DataNS::AnalogsNS::Info &analogsInfo,
                        ezc3d::DataStartInfo &dataStartInfoToFill) const;
 
+private:
+  friend class ezc3d::c3d;
+  void writePointsAndAnalogs(
+      std::fstream &f, const ezc3d::DataNS::Points3dNS::Info &pointsInfo,
+      const ezc3d::DataNS::AnalogsNS::Info &analogsInfo) const;
+
   //---- FRAME ----//
 protected:
   std::vector<ezc3d::DataNS::Frame> _frames; ///< Storage of the data

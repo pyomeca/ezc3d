@@ -557,6 +557,64 @@ def test_rotations():
     np.testing.assert_array_almost_equal(actual=np.nansum(array), desired=9367125.137371363, decimal=decimal)
 
 
+@pytest.mark.parametrize(("n_frames", "upper_half"), [(15_000, False), (30_000, True)])
+def test_rotation_data_start_is_unsigned(tmp_path, n_frames, upper_half):
+    c3d = ezc3d.c3d()
+    c3d["parameters"]["POINT"]["RATE"]["value"] = [100]
+    c3d["parameters"]["POINT"]["LABELS"]["value"] = [f"M{i}" for i in range(50)]
+    points = np.ones((4, 50, n_frames))
+    points[0] = np.arange(n_frames)
+    c3d["data"]["points"] = points
+
+    rotations = np.repeat(np.eye(4)[:, :, None, None], n_frames, axis=3)
+    rotations[0, 3, 0] = np.arange(n_frames)
+    c3d["data"]["rotations"] = rotations
+
+    path = tmp_path / "rotations.c3d"
+    c3d.write(str(path))
+    loaded = ezc3d.c3d(str(path))
+    block = loaded["parameters"]["ROTATION"]["DATA_START"]["value"][0]
+    assert 0 < block <= np.iinfo(np.uint16).max
+    assert bool(block > np.iinfo(np.int16).max) == upper_half
+    np.testing.assert_array_equal(loaded["data"]["rotations"], rotations)
+
+
+@pytest.mark.parametrize("rotation_block", [65_535, 65_536])
+def test_write_rotation_data_start_limit(tmp_path, rotation_block):
+    def make_recording(n_frames):
+        c3d = ezc3d.c3d()
+        c3d["parameters"]["POINT"]["RATE"]["value"] = [100]
+        c3d["parameters"]["POINT"]["LABELS"]["value"] = [f"M{i}" for i in range(31)]
+        c3d["parameters"]["ANALOG"]["RATE"]["value"] = [200]
+        c3d["parameters"]["ANALOG"]["LABELS"]["value"] = ["A", "B"]
+        c3d["data"]["points"] = np.ones((4, 31, n_frames))
+        c3d["data"]["analogs"] = np.ones((1, 2, n_frames * 2))
+        rotations = np.repeat(np.eye(4)[:, :, None, None], n_frames, axis=3)
+        rotations[0, 3, 0] = np.arange(n_frames)
+        c3d["data"]["rotations"] = rotations
+        return c3d
+
+    layout = tmp_path / "layout.c3d"
+    make_recording(1).write(str(layout))
+    point_block = int(ezc3d.c3d(str(layout))["parameters"]["POINT"]["DATA_START"]["value"][0])
+
+    # 31 points and four analog samples use one block per frame. The writer
+    # starts rotations on the next block after the last point and analog frame.
+    recording = make_recording(rotation_block - point_block - 1)
+    path = tmp_path / "rotations.c3d"
+    if rotation_block == 65_535:
+        recording.write(str(path))
+        loaded = ezc3d.c3d(str(path))
+        assert loaded["parameters"]["ROTATION"]["DATA_START"]["value"][0] == rotation_block
+        np.testing.assert_array_equal(loaded["data"]["rotations"], recording["data"]["rotations"])
+    else:
+        original = b"existing file contents"
+        path.write_bytes(original)
+        with pytest.raises(RuntimeError, match="ROTATION:DATA_START exceeds"):
+            recording.write(str(path))
+        assert path.read_bytes() == original
+
+
 @pytest.fixture(scope="module", params=["BTS", "Optotrak", "Qualisys", "Vicon", "Label2"])
 def c3d_build_rebuild_all(request):
     base_folder = Path("test/c3dTestFiles")

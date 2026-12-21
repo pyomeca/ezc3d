@@ -18,6 +18,37 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <streambuf>
+
+namespace {
+
+// Match a file's shared input and output position for writes and backpatches.
+class WritePositionCounter : public std::streambuf {
+  off_type position = 0;
+
+  std::streamsize xsputn(const char *, std::streamsize count) override {
+    position += count;
+    return count;
+  }
+
+  pos_type seekoff(off_type offset, std::ios_base::seekdir direction,
+                   std::ios_base::openmode mode) override {
+    if (direction == std::ios_base::beg)
+      return seekpos(offset, mode);
+    if (direction == std::ios_base::cur)
+      return seekpos(position + offset, mode);
+    return pos_type(-1);
+  }
+
+  pos_type seekpos(pos_type offset, std::ios_base::openmode) override {
+    if (offset < pos_type(0))
+      return pos_type(-1);
+    position = static_cast<off_type>(offset);
+    return offset;
+  }
+};
+
+} // namespace
 
 void ezc3d::removeTrailingSpaces(std::string &s) {
   // Remove the spaces at the end of the strings
@@ -101,21 +132,30 @@ void ezc3d::c3d::print() const {
 
 void ezc3d::c3d::write(const std::string &filePath,
                        const WriteOptions &writeOptions) const {
+  ezc3d::DataNS::Points3dNS::Info pointsInfo(*this);
+  ezc3d::DataNS::AnalogsNS::Info analogsInfo(*this);
+  const auto writeMetadata = [&](std::fstream &stream, DataStartInfo &start) {
+    header().write(writeOptions, stream, start);
+    parameters().write(writeOptions, stream, start, header());
+  };
+
+  if (header().hasRotationalData()) {
+    // Check the rotation offset before opening the destination for writing.
+    WritePositionCounter counter;
+    std::fstream probe;
+    static_cast<std::ios &>(probe).rdbuf(&counter);
+    probe.exceptions(std::ios::failbit | std::ios::badbit);
+    DataStartInfo start;
+    writeMetadata(probe, start);
+    data().writePointsAndAnalogs(probe, pointsInfo, analogsInfo);
+    moveCursorToANewBlock(probe);
+    start.setRotationsDataStart(probe.tellg());
+  }
 
   std::fstream f(filePath, std::ios::out | std::ios::binary);
 
   ezc3d::DataStartInfo dataStartInfoToFill;
-
-  // Write the header
-  header().write(writeOptions, f, dataStartInfoToFill);
-
-  // Write the parameters
-  ezc3d::ParametersNS::Parameters p(
-      parameters().write(writeOptions, f, dataStartInfoToFill, header()));
-
-  // Write the data (Should the scales be taken from p?)
-  ezc3d::DataNS::Points3dNS::Info pointsInfo(*this);
-  ezc3d::DataNS::AnalogsNS::Info analogsInfo(*this);
+  writeMetadata(f, dataStartInfoToFill);
   data().write(header(), f, pointsInfo, analogsInfo, dataStartInfoToFill);
 
   // Go back and write all the required data start
