@@ -557,6 +557,28 @@ def test_rotations():
     np.testing.assert_array_almost_equal(actual=np.nansum(array), desired=9367125.137371363, decimal=decimal)
 
 
+@pytest.mark.parametrize(("n_frames", "upper_half"), [(15_000, False), (30_000, True)])
+def test_rotation_data_start_is_unsigned(tmp_path, n_frames, upper_half):
+    c3d = ezc3d.c3d()
+    c3d["parameters"]["POINT"]["RATE"]["value"] = [100]
+    c3d["parameters"]["POINT"]["LABELS"]["value"] = [f"M{i}" for i in range(50)]
+    points = np.ones((4, 50, n_frames))
+    points[0] = np.arange(n_frames)
+    c3d["data"]["points"] = points
+
+    rotations = np.repeat(np.eye(4)[:, :, None, None], n_frames, axis=3)
+    rotations[0, 3, 0] = np.arange(n_frames)
+    c3d["data"]["rotations"] = rotations
+
+    path = tmp_path / "rotations.c3d"
+    c3d.write(str(path))
+    loaded = ezc3d.c3d(str(path))
+    block = loaded["parameters"]["ROTATION"]["DATA_START"]["value"][0]
+    assert 0 < block <= np.iinfo(np.uint16).max
+    assert bool(block > np.iinfo(np.int16).max) == upper_half
+    np.testing.assert_array_equal(loaded["data"]["rotations"], rotations)
+
+
 @pytest.fixture(scope="module", params=["BTS", "Optotrak", "Qualisys", "Vicon", "Label2"])
 def c3d_build_rebuild_all(request):
     base_folder = Path("test/c3dTestFiles")
