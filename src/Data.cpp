@@ -102,8 +102,7 @@ void ezc3d::DataNS::Data::write(
     ezc3d::DataStartInfo &dataStartInfoToFill) const {
 
   dataStartInfoToFill.setPointDataStart(f.tellg());
-  for (size_t i = 0; i < nbFrames(); ++i)
-    frame(i).write(f, pointsInfo, analogsInfo, 0);
+  writePointsAndAnalogs(f, pointsInfo, analogsInfo);
 
   if (header.hasRotationalData()) {
     ezc3d::c3d::moveCursorToANewBlock(f);
@@ -111,6 +110,13 @@ void ezc3d::DataNS::Data::write(
     for (size_t i = 0; i < nbFrames(); ++i)
       frame(i).write(f, pointsInfo, analogsInfo, 1);
   }
+}
+
+void ezc3d::DataNS::Data::writePointsAndAnalogs(
+    std::fstream &f, const ezc3d::DataNS::Points3dNS::Info &pointsInfo,
+    const ezc3d::DataNS::AnalogsNS::Info &analogsInfo) const {
+  for (size_t i = 0; i < nbFrames(); ++i)
+    frame(i).write(f, pointsInfo, analogsInfo, 0);
 }
 
 size_t ezc3d::DataNS::Data::nbFrames() const { return _frames.size(); }

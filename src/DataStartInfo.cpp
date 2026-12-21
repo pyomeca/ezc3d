@@ -8,6 +8,8 @@
 ///
 
 #include "ezc3d/DataStartInfo.h"
+#include <cstdint>
+#include <limits>
 #include <stdexcept>
 
 bool ezc3d::DataStartInfo::hasPointDataStart() const {
@@ -68,11 +70,15 @@ bool ezc3d::DataStartInfo::hasRotationsDataStart() const {
 }
 
 void ezc3d::DataStartInfo::setRotationsDataStart(const std::streampos &value) {
-  m_rotationsDataStart = value;
-  if (int(m_rotationsDataStart) % 512 > 0)
+  const auto offset = static_cast<std::streamoff>(value);
+  if (offset < 0 || offset % 512 != 0)
     throw std::out_of_range(
         "Something went wrong in the positioning of the pointer "
         "for writting the data. Please report this error.");
+  if (offset / 512 >= std::numeric_limits<std::uint16_t>::max())
+    throw std::overflow_error(
+        "ROTATION:DATA_START exceeds the maximum C3D block number (65535)");
+  m_rotationsDataStart = value;
   m_hasRotationDataStart = true;
 }
 
