@@ -11,6 +11,7 @@
 #include "ezc3d/Header.h"
 #include "ezc3d/ezc3d.h"
 #include <cmath>
+#include <cstdint>
 #include <iostream>
 #include <stdexcept>
 
@@ -101,6 +102,17 @@ ezc3d::ParametersNS::Parameters::Parameters(ezc3d::c3d &c3d, std::fstream &file)
   // If some mandatory groups/parameters are not set by having a non
   // compliant C3D, fix it
   setMandatoryParameters();
+
+  if (isGroup("ROTATION") && group("ROTATION").isParameter("DATA_START")) {
+    auto &dataStart = group("ROTATION").parameter("DATA_START");
+    if (dataStart.type() == DATA_TYPE::INT && dataStart.valuesAsInt().size() == 1 &&
+        dataStart.valuesAsInt().front() < 0) {
+      // The generic integer parameter reader treats this unsigned block pointer
+      // as signed. Restore its unsigned value before it is used as a file offset.
+      dataStart.set(static_cast<int>(
+          static_cast<std::uint16_t>(dataStart.valuesAsInt().front())));
+    }
+  }
 }
 
 ezc3d::ParametersNS::Parameters ezc3d::ParametersNS::Parameters::clone() const {
