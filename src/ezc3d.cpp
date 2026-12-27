@@ -761,9 +761,11 @@ void ezc3d::c3d::updateHeader() {
   } else if (static_cast<size_t>(pointRate) != 0) {
     // The rates are stored as float32, so their ratio can be slightly below the
     // actual integer (e.g. 9.9999998 instead of 10). The tolerance prevents the
-    // truncation from losing a subframe
+    // truncation from losing a subframe. It is relative and just above the
+    // precision of float32, so it does not add a subframe at high frame rates
     const size_t nbAnalogByFrame(static_cast<size_t>(
-        analog.parameter("RATE").valuesAsDouble()[0] / pointRate + 1e-3));
+        analog.parameter("RATE").valuesAsDouble()[0] / pointRate *
+        (1.0 + 1e-6)));
     if (nbAnalogByFrame != header().nbAnalogByFrame()) {
       if (header().nbAnalogByFrame() == 1 && parameters().isGroup("SHADOW")) {
         // The SHADOW company is not following the standard so they did not
