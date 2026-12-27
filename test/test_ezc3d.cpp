@@ -2946,13 +2946,15 @@ TEST(c3dFileIO, CreateWriteAndReadBackWithNan) {
 TEST(c3dFileIO, CreateWriteAndReadBackWithNonIntegerRates) {
   // Rates are stored as float in the file. When they are not exactly
   // representable, ANALOG:RATE / POINT:RATE can be slightly below the actual
-  // number of subframes (e.g. 9.9999998 instead of 10)
+  // number of subframes (e.g. 9.9999998 instead of 10). In the last case, the
+  // ratio is really below an integer (10.9995), so it must not be rounded up
   const std::vector<std::pair<double, double>> rates = {
       {60000.0 / 1001.0, 600000.0 / 1001.0},
       {120000.0 / 1001.0, 1200000.0 / 1001.0},
       {99.9, 999.0},
       {59.94f, 59.94f * 10.0},
-      {119.88f, 119.88f * 10.0}};
+      {119.88f, 119.88f * 10.0},
+      {2000.0, 21999.0}};
 
   for (const auto &rate : rates) {
     SCOPED_TRACE("POINT:RATE = " + std::to_string(rate.first));
