@@ -396,6 +396,31 @@ def test_create_and_read_c3d_with_nan():
     )
 
 
+@pytest.mark.parametrize("point_frame_rate", [59.94, 60000 / 1001, 119.88, 120000 / 1001])
+def test_rebuild_with_non_integer_rates(point_frame_rate):
+    n_frames = 20
+    n_subframes = 10
+    points = np.random.rand(3, 2, n_frames)
+    analogs = np.random.rand(1, 3, n_frames * n_subframes)
+
+    c3d = ezc3d.c3d()
+    c3d["parameters"]["POINT"]["RATE"]["value"] = [point_frame_rate]
+    c3d["parameters"]["POINT"]["LABELS"]["value"] = ("point1", "point2")
+    c3d["data"]["points"] = points
+    c3d["parameters"]["ANALOG"]["RATE"]["value"] = [point_frame_rate * n_subframes]
+    c3d["parameters"]["ANALOG"]["LABELS"]["value"] = ("analog1", "analog2", "analog3")
+    c3d["data"]["analogs"] = analogs
+
+    # The rates are rounded to float in the file, so rebuild from the file too
+    for _ in range(2):
+        c3d.write("temporary.c3d")
+        c3d = ezc3d.c3d("temporary.c3d")
+
+        assert c3d["data"]["analogs"].shape == analogs.shape
+        np.testing.assert_almost_equal(c3d["data"]["points"][:3], points, decimal=6)
+        np.testing.assert_almost_equal(c3d["data"]["analogs"], analogs, decimal=6)
+
+
 def test_add_events():
     # Add an event to a file that does not have any before
     c3d = ezc3d.c3d("test/c3dTestFiles/Optotrak.c3d")
