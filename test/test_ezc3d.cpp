@@ -4,6 +4,8 @@
 #include "common_utils.h"
 #include "ezc3d_all.h"
 #include <cmath>
+#include <fstream>
+#include <iterator>
 #include <stdexcept>
 
 enum HEADER_TYPE {
@@ -3138,6 +3140,112 @@ TEST(c3dFileIO, readC3DWithRotation) {
     }
   }
   EXPECT_DOUBLE_AS_FLOAT_EQ(sumValues, sumValuesCopy);
+}
+
+// Fill a c3d with one rotation per frame, whose translation along X is the
+// index of the frame. The 31 points and the four analog values of a frame fill
+// exactly one block of 512 bytes.
+void fillC3DWithRotations(ezc3d::c3d &c3d, size_t nFrames) {
+  ezc3d::ParametersNS::GroupNS::Parameter pointRate("RATE");
+  pointRate.set(std::vector<double>() = {100.});
+  c3d.parameter("POINT", pointRate);
+  ezc3d::ParametersNS::GroupNS::Parameter analogRate("RATE");
+  analogRate.set(std::vector<double>() = {200.});
+  c3d.parameter("ANALOG", analogRate);
+
+  std::vector<std::string> pointNames;
+  for (size_t i = 0; i < 31; ++i)
+    pointNames.push_back("point" + std::to_string(i));
+  c3d.point(pointNames);
+  c3d.analog(std::vector<std::string>() = {"analog1", "analog2"});
+
+  ezc3d::DataNS::Points3dNS::Points points(pointNames.size());
+  ezc3d::DataNS::AnalogsNS::SubFrame channels;
+  channels.nbChannels(2);
+  ezc3d::DataNS::AnalogsNS::Analogs analogs;
+  analogs.subframe(channels);
+  analogs.subframe(channels);
+  ezc3d::DataNS::Frame frame;
+  frame.add(points, analogs);
+
+  std::vector<ezc3d::DataNS::Frame> frames;
+  for (size_t f = 0; f < nFrames; ++f) {
+    ezc3d::DataNS::RotationNS::SubFrame subframe;
+    subframe.rotation(ezc3d::DataNS::RotationNS::Rotation(
+        1, 0, 0, static_cast<double>(f), 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1,
+        0));
+    ezc3d::DataNS::RotationNS::Rotations rotations;
+    rotations.subframe(subframe);
+    frame.add(rotations);
+    frames.push_back(frame);
+  }
+  c3d.frames(frames);
+
+  for (const std::string &name : {"USED", "RATIO"}) {
+    ezc3d::ParametersNS::GroupNS::Parameter parameter(name);
+    parameter.set(1);
+    c3d.parameter("ROTATION", parameter);
+  }
+}
+
+int dataStart(const ezc3d::c3d &c3d, const std::string &groupName) {
+  return c3d.parameters()
+      .group(groupName)
+      .parameter("DATA_START")
+      .valuesAsInt()[0];
+}
+
+// The number of frames that puts the rotations at the given block. They start
+// one block after the end of the points and analogs.
+size_t nFramesForRotationBlock(int block) {
+  std::string savePath("temporary.c3d");
+  ezc3d::c3d c3d;
+  fillC3DWithRotations(c3d, 1);
+  c3d.write(savePath);
+  ezc3d::c3d c3dCopy(savePath);
+  remove(savePath.c_str());
+  return static_cast<size_t>(block - dataStart(c3dCopy, "POINT") - 1);
+}
+
+TEST(c3dFileIO, rotationDataStartIsUnsigned) {
+  std::string savePath("temporary.c3d");
+  // Both sides of the limit of a signed 16-bit integer, and the last block
+  // that fits in an unsigned one
+  for (int block : {32767, 32768, 65535}) {
+    ezc3d::c3d c3d;
+    fillC3DWithRotations(c3d, nFramesForRotationBlock(block));
+    c3d.write(savePath);
+    ezc3d::c3d c3dCopy(savePath);
+    remove(savePath.c_str());
+
+    EXPECT_EQ(dataStart(c3dCopy, "ROTATION"), block);
+    ASSERT_EQ(c3dCopy.data().nbFrames(), c3d.data().nbFrames());
+    size_t nWrongFrames(0);
+    for (size_t f = 0; f < c3dCopy.data().nbFrames(); ++f) {
+      const auto &rotation(
+          c3dCopy.data().frame(f).rotations().subframe(0).rotation(0));
+      if (rotation(0, 0) != 1. || rotation(0, 3) != static_cast<double>(f))
+        ++nWrongFrames;
+    }
+    EXPECT_EQ(nWrongFrames, 0) << "rotations at block " << block;
+  }
+}
+
+TEST(c3dFileIO, rotationDataStartOverflow) {
+  std::string savePath("temporary.c3d");
+  std::string content("existing file");
+
+  ezc3d::c3d c3d;
+  fillC3DWithRotations(c3d, nFramesForRotationBlock(65535) + 1);
+  std::ofstream(savePath) << content;
+  EXPECT_THROW(c3d.write(savePath), std::overflow_error);
+
+  std::ifstream file(savePath);
+  bool isUntouched(std::string(std::istreambuf_iterator<char>(file),
+                               std::istreambuf_iterator<char>()) == content);
+  EXPECT_TRUE(isUntouched) << "write changed the existing file";
+  file.close();
+  remove(savePath.c_str());
 }
 
 TEST(c3dFileIO, readViconC3D) {
