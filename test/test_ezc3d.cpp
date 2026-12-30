@@ -2945,6 +2945,63 @@ TEST(c3dFileIO, CreateWriteAndReadBackWithNan) {
   EXPECT_TRUE(std::isnan(channel.data()));
 }
 
+TEST(c3dFileIO, CreateWriteAndReadBackWithNonIntegerRates) {
+  // Rates are stored as float in the file. When they are not exactly
+  // representable, ANALOG:RATE / POINT:RATE can be slightly below the actual
+  // number of subframes (e.g. 9.9999998 instead of 10). In the last case, the
+  // ratio is really below an integer (10.9995), so it must not be rounded up
+  const std::vector<std::pair<double, double>> rates = {
+      {60000.0 / 1001.0, 600000.0 / 1001.0},
+      {120000.0 / 1001.0, 1200000.0 / 1001.0},
+      {99.9, 999.0},
+      {59.94f, 59.94f * 10.0},
+      {119.88f, 119.88f * 10.0},
+      {2000.0, 21999.0}};
+
+  for (const auto &rate : rates) {
+    SCOPED_TRACE("POINT:RATE = " + std::to_string(rate.first));
+
+    // Create a c3d with 10 subframes per frame and change its rates
+    c3dTestStruct ref_c3d;
+    fillC3D(ref_c3d, true, true);
+    ezc3d::ParametersNS::GroupNS::Parameter pointRate("RATE");
+    pointRate.set(rate.first);
+    ref_c3d.c3d.parameter("POINT", pointRate);
+    ezc3d::ParametersNS::GroupNS::Parameter analogRate("RATE");
+    analogRate.set(rate.second);
+    ref_c3d.c3d.parameter("ANALOG", analogRate);
+
+    // Write the c3d on the disk
+    std::string savePath("temporary.c3d");
+    ref_c3d.c3d.write(savePath.c_str());
+
+    // Open it back and delete it
+    ezc3d::c3d read_c3d(savePath.c_str());
+    remove(savePath.c_str());
+
+    EXPECT_EQ(read_c3d.header().nbAnalogByFrame(), ref_c3d.nSubframes);
+    EXPECT_EQ(read_c3d.header().nbAnalogs(), ref_c3d.nAnalogs);
+    ASSERT_EQ(read_c3d.data().nbFrames(), ref_c3d.nFrames);
+    for (size_t f = 0; f < ref_c3d.nFrames; ++f) {
+      const auto &refFrame(ref_c3d.c3d.data().frame(f));
+      const auto &readFrame(read_c3d.data().frame(f));
+      for (size_t m = 0; m < ref_c3d.nPoints; ++m) {
+        const auto &refPoint(refFrame.points().point(m));
+        const auto &readPoint(readFrame.points().point(m));
+        EXPECT_DOUBLE_AS_FLOAT_EQ(readPoint.x(), refPoint.x());
+        EXPECT_DOUBLE_AS_FLOAT_EQ(readPoint.y(), refPoint.y());
+        EXPECT_DOUBLE_AS_FLOAT_EQ(readPoint.z(), refPoint.z());
+      }
+      ASSERT_EQ(readFrame.analogs().nbSubframes(), ref_c3d.nSubframes);
+      for (size_t sf = 0; sf < ref_c3d.nSubframes; ++sf)
+        for (size_t c = 0; c < ref_c3d.nAnalogs; ++c)
+          EXPECT_DOUBLE_AS_FLOAT_EQ(
+              readFrame.analogs().subframe(sf).channel(c).data(),
+              refFrame.analogs().subframe(sf).channel(c).data());
+    }
+  }
+}
+
 TEST(c3dFileIO, writeLotOfFrames) {
   // Create an empty c3d fill it with data and reopen
   c3dTestStruct ref_c3d;
